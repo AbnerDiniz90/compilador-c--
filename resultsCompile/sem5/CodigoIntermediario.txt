@@ -1,0 +1,7 @@
+(FUN, void, main, -)
+(ALLOC, x, -, -)
+(ASSIGN, 3, -, x)
+(ADD, x, 1, $t0)
+(ASSIGN, $t0, -, y)
+(RET, -, -, -)
+(END, main, -, -)

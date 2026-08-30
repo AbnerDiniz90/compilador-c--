@@ -1,0 +1,10 @@
+NOME                 TIPO       ESCOPO       CATEGORIA    LINHA    REGISTRADOR
+--------------------------------------------------------------------------------------
+main                 void       global       fun          13       -1        
+gcd                  int        global       fun          5        -1        
+input                int        global       fun          0        -1        
+output               void       global       fun          0        -1        
+u                    int        gcd          param        1        25        
+v                    int        gcd          param        1        26        
+x                    int        main         var          8        31        
+y                    int        main         var          9        32        

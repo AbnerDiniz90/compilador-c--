@@ -1,0 +1,18 @@
+PROGRAMA
+  FUN_DECL
+    VOID
+    ID:main
+      VOID
+    BLOCO
+      VAR_DECL
+        INT
+        ID:x
+      =
+        ID:x
+        3
+      =
+        ID:y
+        +
+          ID:x
+          1
+      RETURN

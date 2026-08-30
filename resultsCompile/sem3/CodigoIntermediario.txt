@@ -1,0 +1,6 @@
+(FUN, void, main, -)
+(ALLOC, x, -, -)
+(ALLOC, y, -, -)
+(ALLOC, x, -, -)
+(RET, -, -, -)
+(END, main, -, -)

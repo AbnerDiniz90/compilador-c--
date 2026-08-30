@@ -1,0 +1,6 @@
+NOME                 TIPO       ESCOPO     CATEGORIA 
+y                    int        main       var       
+x                    int        main       var       
+main                 void       global     fun       
+output               void       global     fun       
+input                int        global     fun       
