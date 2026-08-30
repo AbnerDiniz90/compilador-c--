@@ -1,4 +1,4 @@
-# Compilador Customizado (C- para Arquitetura Proprietária)
+# Compilador (C- para Arquitetura Própria)
 
 Este projeto implementa um compilador completo para uma variação da linguagem C- voltado para uma arquitetura de processador customizada. O pipeline de compilação abrange desde a análise léxica até a geração de código de máquina binário, integrado diretamente com a ROM do processador desenvolvido em Verilog no Intel Quartus.
 
