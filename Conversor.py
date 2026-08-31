@@ -152,12 +152,14 @@ def main():
         return
     
     input_file = "CodigoIntermediario.txt"
+
+    input_path = os.path.join("resultsConversor", input_file)
     
-    if not os.path.exists(input_file):
-        print(f"Erro: O arquivo '{input_file}' não foi encontrado.")
+    if not os.path.exists(input_path):
+        print(f"Erro: O arquivo '{input_path}' não foi encontrado.")
         return
 
-    with open(input_file, 'r', encoding='utf-8') as f:
+    with open(input_path, 'r', encoding='utf-8') as f:
         lines = f.readlines()
 
     # PASSADA 1: Registrar Labels e ignorar pseudo-instruções
