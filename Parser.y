@@ -16,16 +16,25 @@ void yyerror(const char *s);
 
 #define HASH_SIZE 211
 
-/* Registradores para variáveis locais: $31 até $42 */
+/* Registradores para variáveis locais: $31 até $41 */
 #define LOCAL_REG_BASE  31
-#define LOCAL_REG_MAX   12 
+#define LOCAL_REG_MAX   11 
 
 /* Registradores dedicados a parâmetros: $25 até $30 */
 #define PARAM_REG_BASE  25
 #define PARAM_REG_MAX    6
 
 /* Limite de endereços definido no Intel Quartus */
-#define RAM_LENGHT "128" 
+#define RAM_LENGHT "256" 
+
+/* Endereço inicial da pilha do SO ($sp e $fp) - Mem disp para o SO vai de 0 até 511 */
+#define KERNEL_SP_INIT "511"
+
+/* Salva os registradores do usuário na RAM a partir do endereço 361 no instante duma interrupção */
+#define CTX_TEMP_BASE  360
+
+/* Flag para indicar se o compilador está em modo kernel */
+int kernel_mode = 0;
 
 /* Tipos de nós na árvore sintática */
 typedef enum 
@@ -1288,16 +1297,61 @@ void analyze_node(Node* node, SymTable* current_scope)
     analyze_node(node->sibling, current_scope);
 }
 
+/* Helper para registrar funções built-in com assinatura completa */
+void register_builtin(char* name, char* ret_type, int n_params, char** param_types)
+{
+    scope_insert(global_scope, name, ret_type, "fun", 0);
+    Symbol* fn = lookup_function(name);
+    if (!fn) return;
+
+    Symbol* last = NULL;
+    for (int i = 0; i < n_params; i++)
+    {
+        char pname[16];
+        sprintf(pname, "arg%d", i);
+        Symbol* p = create_symbol(pname, param_types[i], "param", 0);
+        if (!fn->params) fn->params = p;
+        else             last->next_param = p;
+        last = p;
+    }
+}
+
 /* --- Ponto de entrada da análise semântica --- */
 void semantic_analysis(Node* root) 
 {
     /* Criar escopo global */
     global_scope = create_scope("global", NULL);
     
-    /* Inserir funções built-in */
+    /* Inserir funções built-in de E/S */
     scope_insert(global_scope, "input", "int", "fun", 0);
     scope_insert(global_scope, "output", "void", "fun", 0);
-    
+
+    char* t_int1[] = {"int"};
+    char* t_int2[] = {"int", "int"};
+    char* t_int3[] = {"int", "int", "int"};
+
+    /* Controle de modo e boot */
+    register_builtin("trap",         "void", 0, NULL);
+    register_builtin("uprom",        "void", 0, NULL);
+
+    /* Acesso generico a registradores (indice constante) */
+    register_builtin("get_reg",      "int",  1, t_int1); /* get_reg(num_const) */
+    register_builtin("set_reg",      "void", 2, t_int2); /* set_reg(num_const, val) */
+
+    /* Troca de contexto em bloco ($1..$41 via $48) */
+    register_builtin("save_context", "void", 1, t_int1); /* save_context(addr_pcb) */
+    register_builtin("load_context", "void", 1, t_int1); /* load_context(addr_pcb) */
+
+    /* Subsistema de Disco Rigido (HD) */
+    register_builtin("hd_to_inst",   "void", 3, t_int3); /* hd_to_inst(trilha, setor, rom_addr) */
+    register_builtin("hd_to_reg",    "int",  2, t_int2); /* hd_to_reg(trilha, setor) */
+    register_builtin("reg_to_hd",    "void", 3, t_int3); /* reg_to_hd(trilha, setor, dado) */
+
+    /* Subsistema de Display LCD */
+    register_builtin("lcd_write",    "void", 2, t_int2); /* lcd_write(pos, char) */
+    register_builtin("lcd_clear",    "void", 0, NULL);
+    register_builtin("lcd_screen",   "void", 1, t_int1); /* lcd_screen(id_tela) */
+
     Symbol* out = lookup_function("output");
     if (out) 
     {
@@ -2131,6 +2185,140 @@ char* gen_code(Node* node)
         // Ativação de função (chamada)
         case TYPE_ATIVACAO:
         {
+            char* fname = node->child1->sval;
+
+            /* 1. Controle direto de hardware */
+            if (strcmp(fname, "trap") == 0) {
+                emit("TRAP", "-", "-", "-");
+                gen_code(node->sibling);
+                return NULL;
+            }
+            if (strcmp(fname, "uprom") == 0) {
+                emit("UPROM", "-", "-", "-");
+                gen_code(node->sibling);
+                return NULL;
+            }
+
+            /* 2. Leitura/escrita direta de registrador (indice constante) */
+            if (strcmp(fname, "get_reg") == 0 && node->child2) {
+                if (node->child2->type != TYPE_NUM) {
+                    printf("[ERRO] get_reg exige numero de registrador constante!\n");
+                    exit(1);
+                }
+                char reg_str[8];
+                sprintf(reg_str, "$%d", node->child2->ival);
+                char* r = new_temp();
+                emit("ADDI", reg_str, r, "0");
+                gen_code(node->sibling);
+                return r;
+            }
+            if (strcmp(fname, "set_reg") == 0 && node->child2 && node->child2->sibling) {
+                if (node->child2->type != TYPE_NUM) {
+                    printf("[ERRO] set_reg exige numero de registrador constante!\n");
+                    exit(1);
+                }
+                char reg_str[8];
+                sprintf(reg_str, "$%d", node->child2->ival);
+                if (node->child2->sibling->type == TYPE_NUM) {
+                    char val_str[20];
+                    sprintf(val_str, "%d", node->child2->sibling->ival);
+                    emit("ADDI", "$zero", reg_str, val_str);
+                } else {
+                    char* val = gen_code(node->child2->sibling);
+                    emit("ADDI", val, reg_str, "0");
+                }
+                gen_code(node->sibling);
+                return NULL;
+            }
+
+            /* 3. Troca de contexto em bloco ($1..$41 usando $48 como base) */
+            if (strcmp(fname, "save_context") == 0 && node->child2) {
+                if (node->child2->type == TYPE_NUM) {
+                    /* Endereco literal: carrega direto em $48 sem tocar em $1..$41 */
+                    char base_str[16];
+                    sprintf(base_str, "%d", node->child2->ival);
+                    emit("ADDI", "$zero", "$48", base_str);
+                } else {
+                    char* base = gen_code(node->child2);
+                    emit("ADDI", base, "$48", "0");
+                }
+                for (int r = 1; r <= 41; r++) {
+                    char reg_str[8], off_str[8];
+                    sprintf(reg_str, "$%d", r);
+                    sprintf(off_str, "%d", r);
+                    emit("SW", "$48", reg_str, off_str);
+                }
+                gen_code(node->sibling);
+                return NULL;
+            }
+            if (strcmp(fname, "load_context") == 0 && node->child2) {
+                if (node->child2->type == TYPE_NUM) {
+                    char base_str[16];
+                    sprintf(base_str, "%d", node->child2->ival);
+                    emit("ADDI", "$zero", "$48", base_str);
+                } else {
+                    char* base = gen_code(node->child2);
+                    emit("ADDI", base, "$48", "0");
+                }
+                for (int r = 1; r <= 41; r++) {
+                    char reg_str[8], off_str[8];
+                    sprintf(reg_str, "$%d", r);
+                    sprintf(off_str, "%d", r);
+                    emit("LW", "$48", reg_str, off_str);
+                }
+                gen_code(node->sibling);
+                return NULL;
+            }
+
+            /* 4. Instrucoes de HD */
+            if (strcmp(fname, "hd_to_inst") == 0 && node->child2 &&
+                node->child2->sibling && node->child2->sibling->sibling) {
+                char* r_trilha = gen_code(node->child2);
+                char* r_setor  = gen_code(node->child2->sibling);
+                char* r_rom    = gen_code(node->child2->sibling->sibling);
+                emit("HDTOINST", r_trilha, r_setor, r_rom);
+                gen_code(node->sibling);
+                return NULL;
+            }
+            if (strcmp(fname, "hd_to_reg") == 0 && node->child2 && node->child2->sibling) {
+                char* r_trilha = gen_code(node->child2);
+                char* r_setor  = gen_code(node->child2->sibling);
+                char* dest     = new_temp();
+                emit("HDTOREG", r_trilha, r_setor, dest);
+                gen_code(node->sibling);
+                return dest;
+            }
+            if (strcmp(fname, "reg_to_hd") == 0 && node->child2 &&
+                node->child2->sibling && node->child2->sibling->sibling) {
+                char* r_trilha = gen_code(node->child2);
+                char* r_setor  = gen_code(node->child2->sibling);
+                char* r_dado   = gen_code(node->child2->sibling->sibling);
+                emit("REGTOHD", r_trilha, r_setor, r_dado);
+                gen_code(node->sibling);
+                return NULL;
+            }
+
+            /* 5. Instrucoes de LCD (LCDOP: 1=write, 2=clear, 3=screen) */
+            if (strcmp(fname, "lcd_write") == 0 && node->child2 && node->child2->sibling) {
+                char* r_pos  = gen_code(node->child2);
+                char* r_char = gen_code(node->child2->sibling);
+                emit("LCDOP", r_pos, r_char, "1");
+                gen_code(node->sibling);
+                return NULL;
+            }
+            if (strcmp(fname, "lcd_clear") == 0) {
+                emit("LCDOP", "$zero", "$zero", "2");
+                gen_code(node->sibling);
+                return NULL;
+            }
+            if (strcmp(fname, "lcd_screen") == 0 && node->child2) {
+                char* r_id = gen_code(node->child2);
+                emit("LCDOP", "$zero", r_id, "3");
+                gen_code(node->sibling);
+                return NULL;
+            }
+
+            /* --- Fluxo normal de chamadas de funcao C-  --- */
             Node* arg_nodes[32];
             int   arg_count = 0;
 
@@ -2296,9 +2484,15 @@ char* gen_code(Node* node)
             // 1. Gera o código da expressão e coloca o resultado num registrador (ex: $t0)
             char* val_reg = gen_code(node->child1);
             
-            // 2. Emite a instrução direta pro hardware!
-            emit("OUT", val_reg, "-", "-"); 
-            
+            if (kernel_mode) {
+                // Modo Kernel: acesso direto ao hardware (display de 7 segmentos)
+                emit("OUT", val_reg, "-", "-");
+            } else {
+                // Modo Usuário: syscall SYS_OUTPUT ($50 = 2, $51 = valor)
+                emit("ADDI", val_reg, "$51", "0");   // $51 = val_reg + 0 (argumento)
+                emit("ADDI", "$zero", "$50", "2");   // $50 = 2 (SYS_OUTPUT)
+                emit("TRAP", "-", "-", "-");         // Entrega controle ao SO
+            }
             break;
         }
 
@@ -2307,10 +2501,17 @@ char* gen_code(Node* node)
             // 1. Cria um registrador temporário novinho para receber a digitação
             char* res_reg = new_temp(); 
             
-            // 2. Emite a instrução de hardware que paralisa a CPU e lê da porta
-            emit("IN", "-", res_reg, "-"); 
+            if (kernel_mode) {
+                // Modo Kernel: acesso direto ao hardware (switches + Enter)
+                emit("IN", "-", res_reg, "-");
+            } else {
+                // Modo Usuário: syscall SYS_INPUT ($50 = 1, retorno entregue pelo SO em $21)
+                emit("ADDI", "$zero", "$50", "1");   // $50 = 1 (SYS_INPUT)
+                emit("TRAP", "-", "-", "-");         // SO lê e grava na BCP em $21
+                emit("ADDI", "$21", res_reg, "0");   // Copia $21 para o temporário seguro
+            }
             
-            // 3. Retorna o registrador (ex: $t4). 
+            // Retorna o registrador (ex: $t4). 
             // Assim, se for "x = input()", o TYPE_EXPRESSAO_ATRIB pega esse $t4 e dá o SW na memória!
             return res_reg; 
         }
@@ -2390,16 +2591,37 @@ void generate_code_launcher(Node* root)
     FILE *f = fopen("resultsConversor/CodigoIntermediario.txt", "w");
     if (f == NULL) { printf("Erro ao criar o arquivo CodigoIntermediario.txt\n"); return; }
     
-    emit("NOP", "-", "-", "-"); /* Instrução NOP padrão para garantir que 1º instrução seja executada */
+    emit("NOP", "-", "-", "-"); /* Endereco 0: ponto de entrada */
 
-    emit("ADDI", "$zero", "$sp", RAM_LENGHT);   /* Pilha no topo da memória */
-    emit("ADDI", "$zero", "$fp", RAM_LENGHT);   /* FP = SP inicialmente */
-    emit("JAL", "main", "-", "-");              /* Chama main */
+    if (kernel_mode) {
+        char base_str[16];
+        sprintf(base_str, "%d", CTX_TEMP_BASE);
+        emit("ADDI", "$zero", "$48", base_str);
+        for (int r = 1; r <= 41; r++) {
+            char reg_str[8], off_str[8];
+            sprintf(reg_str, "$%d", r);
+            sprintf(off_str, "%d", r);
+            emit("SW", "$48", reg_str, off_str);
+        }
+        /* Inicializa pilha do Kernel no topo da area reservada (511) */
+        emit("ADDI", "$zero", "$sp", KERNEL_SP_INIT);
+        emit("ADDI", "$zero", "$fp", KERNEL_SP_INIT);
+    } else {
+        /* Programa de usuario comum: pilha no topo da particao (256) */
+        emit("ADDI", "$zero", "$sp", RAM_LENGHT);
+        emit("ADDI", "$zero", "$fp", RAM_LENGHT);
+    }
 
-    emit("HLT", "-", "-", "-");                 /* Finaliza o programa */
+    emit("JAL", "main", "-", "-");
+    if (kernel_mode) {
+        emit("HLT", "-", "-", "-");
+    } else {
+        /* Ao terminar o main(), o programa de usuario devolve o controle ao SO */
+        emit("ADDI", "$zero", "$50", "0"); // $50 = 0 (SYS_EXIT)
+        emit("TRAP", "-", "-", "-");
+    }
 
     gen_code(root);
-
     peephole_optimization();
     
     for(int i=0; i<quad_count; i++) 
@@ -2455,6 +2677,8 @@ int main(int argc, char *argv[])
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--debug") == 0) {
             debug_mode = 1;
+        } else if (strcmp(argv[i], "--kernel") == 0) {
+            kernel_mode = 1;
         } else {
             // assume que é o arquivo fonte
             yyin = fopen(argv[i], "r");
@@ -2462,12 +2686,6 @@ int main(int argc, char *argv[])
         }
     }
     
-    if (argc > 1) 
-    {
-        yyin = fopen(argv[1], "r");
-        if (!yyin) { perror("Erro"); return 1; }
-    }
-
     int parse_result = yyparse();
 
     if (parse_result == 0) 

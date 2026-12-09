@@ -36,7 +36,13 @@ OPCODES = {
     'NOP':      '011100',
     'IN':       '011101',
     'OUT':      '011110',
-    'EQL':      '011111'
+    'EQL':      '011111',
+    'TRAP':     '100000',  
+    'UPROM':    '100001',
+    'HDTOINST': '100011',
+    'HDTOREG':  '100100',
+    'REGTOHD':  '100101',
+    'LCDOP':    '100110',
 }
 
 PSEUDO_INSTR = ['ALLOC_GLOB', 'FUN', 'PARAM_LOC', 'FRAME_SIZE', 'ALLOC_LOC', 'LAB', 'END', 'PARAM_REG', 'VAR_REG']
@@ -97,21 +103,51 @@ def int_to_bin(val, bits):
     format_str = '{:0' + str(bits) + 'b}'
     return format_str.format(val)
 
+def preprocess_defines(filepath):
+    defines = {}
+    output_lines = []
+
+    with open(filepath, 'r', encoding='utf-8-sig') as f:
+        for line in f:
+            m = re.match(r'^\s*#define\s+([A-Za-z_]\w*)\s+(.+?)\s*$', line)
+            if m:
+                defines[m.group(1)] = m.group(2)
+                output_lines.append("")  # Preserva yylineno original
+            else:
+                for name in sorted(defines, key=len, reverse=True):
+                    line = re.sub(rf'\b{re.escape(name)}\b', defines[name], line)
+                output_lines.append(line.rstrip('\n'))
+
+    return "\n".join(output_lines) + "\n"
+
 def main():
     load_dotenv()
 
     print(40*"=")
-    print("Uso: python Conversor.py \\<arquivo.c>\n"
-          "Modo debug: --debug")
+    print("Uso: python Conversor.py \\<arquivo.c>\n")
+    print("Modo debug: --debug")
+    print("Modo para kernel: --kernel")
     print(40*"-")
     
     parser = argparse.ArgumentParser(description="Conversor de Código Intermediário")
     parser.add_argument("arquivo", help="Arquivo fonte .c a compilar")
     parser.add_argument("--debug", action="store_true", help="Ativa modo debug")
+    parser.add_argument("--kernel", action="store_true", help="Compila com vetor de entrada do Kernel")
+    
     args = parser.parse_args()
 
     if not os.path.exists(args.arquivo):
         print(f"[ERRO] Arquivo '{args.arquivo}' não encontrado.")
+        return
+
+    r_flex = subprocess.run(
+        ["win_flex", "Flex.l"],
+        capture_output=True, text=True
+    )
+    if r_flex.stdout: print(r_flex.stdout)
+    if r_flex.stderr: print(r_flex.stderr)
+    if r_flex.returncode != 0:
+        print(f"[ERRO] win_flex falhou com código {r_flex.returncode}. Abortando.")
         return
 
     r_bison = subprocess.run(
@@ -134,13 +170,16 @@ def main():
         print(f"[ERRO] gcc falhou com código {r_gcc.returncode}. Abortando.")
         return
 
-    cmd = [r".\compiladorTeste.exe", args.arquivo]
+    codigo_preproc = preprocess_defines(args.arquivo)
+    cmd = [r".\compiladorTeste.exe"]
     if args.debug:
-        cmd.append("--debug")  
+        cmd.append("--debug")
+    if args.kernel:
+        cmd.append("--kernel")
 
-    print(f"[INFO] Executando: {' '.join(cmd)}")
+    print(f"[INFO] Executando: {' '.join(cmd)} < {args.arquivo} (em memória)")
 
-    resultado = subprocess.run(cmd, capture_output=True, text=True)
+    resultado = subprocess.run(cmd, input=codigo_preproc, capture_output=True, text=True)
 
     if resultado.stdout:
         print(resultado.stdout)
@@ -212,7 +251,7 @@ def main():
             if fmt is not None: 
                 operands.append(fmt)
                 
-        if op in ['NOP', 'HLT']:
+        if op in ['NOP', 'HLT', 'TRAP', 'UPROM']:
             asm_str = f"{pc}: {op}"
         else:
             asm_str = f"{pc}: {op} {', '.join(operands)}"
@@ -262,9 +301,21 @@ def main():
             rt = int_to_bin(reg_to_num(p2), 6)
             bin_str = f"{opcode}000000{rt}00000000000000"
             
-        elif op in ['NOP', 'HLT']:
+        elif op in ['HDTOINST', 'HDTOREG', 'REGTOHD']:
+            rs = int_to_bin(reg_to_num(p1), 6)
+            rt = int_to_bin(reg_to_num(p2), 6)
+            rd = int_to_bin(reg_to_num(p3), 6)
+            bin_str = f"{opcode}{rs}{rt}{rd}00000000"
+
+        elif op == 'LCDOP':
+            rs = int_to_bin(reg_to_num(p1), 6)
+            rt = int_to_bin(reg_to_num(p2), 6)
+            imm = int_to_bin(p3, 14)
+            bin_str = f"{opcode}{rs}{rt}{imm}"
+
+        elif op in ['NOP', 'HLT', 'TRAP', 'UPROM']:
             bin_str = f"{opcode}00000000000000000000000000"
-            
+        
         else:
             bin_str = "UNKNOWN INSTRUCTION"
 
@@ -277,9 +328,6 @@ def main():
 
     with open(os.path.join(pastaResultados, "Saida_Assembly.txt"), "w", encoding='utf-8') as f:
         f.write("\n".join(assembly_lines))
-        
-    with open(os.path.join(pastaResultados, "Saida_Binario.txt"), "w", encoding='utf-8') as f:
-        f.write("\n".join(binary_lines))
         
     with open(os.path.join(pastaResultados, "Saida_Binario.txt"), "w", encoding='utf-8') as f:
         f.write("\n".join(binary_lines))

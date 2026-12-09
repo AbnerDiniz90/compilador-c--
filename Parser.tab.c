@@ -86,16 +86,25 @@ void yyerror(const char *s);
 
 #define HASH_SIZE 211
 
-/* Registradores para variáveis locais: $31 até $42 */
+/* Registradores para variáveis locais: $31 até $41 */
 #define LOCAL_REG_BASE  31
-#define LOCAL_REG_MAX   12 
+#define LOCAL_REG_MAX   11 
 
 /* Registradores dedicados a parâmetros: $25 até $30 */
 #define PARAM_REG_BASE  25
 #define PARAM_REG_MAX    6
 
 /* Limite de endereços definido no Intel Quartus */
-#define RAM_LENGHT "128" 
+#define RAM_LENGHT "256" 
+
+/* Endereço inicial da pilha do SO ($sp e $fp) - Mem disp para o SO vai de 0 até 511 */
+#define KERNEL_SP_INIT "511"
+
+/* Salva os registradores do usuário na RAM a partir do endereço 361 no instante duma interrupção */
+#define CTX_TEMP_BASE  360
+
+/* Flag para indicar se o compilador está em modo kernel */
+int kernel_mode = 0;
 
 /* Tipos de nós na árvore sintática */
 typedef enum 
@@ -196,7 +205,7 @@ void print_symbol_table();
 void semantic_analysis(Node* root);
 
 
-#line 200 "Parser.tab.c"
+#line 209 "Parser.tab.c"
 
 # ifndef YY_CAST
 #  ifdef __cplusplus
@@ -676,13 +685,13 @@ static const yytype_int8 yytranslate[] =
 /* YYRLINE[YYN] -- Source line where rule number YYN was defined.  */
 static const yytype_int16 yyrline[] =
 {
-       0,   171,   171,   180,   194,   199,   200,   208,   212,   220,
-     221,   228,   238,   239,   249,   256,   264,   268,   276,   284,
-     298,   302,   316,   320,   321,   322,   323,   324,   325,   329,
-     330,   334,   338,   345,   352,   356,   363,   372,   376,   380,
-     381,   388,   394,   398,   399,   400,   401,   402,   403,   407,
-     412,   416,   417,   421,   426,   430,   431,   435,   436,   437,
-     438,   439,   443,   450,   451,   455,   462
+       0,   180,   180,   189,   203,   208,   209,   217,   221,   229,
+     230,   237,   247,   248,   258,   265,   273,   277,   285,   293,
+     307,   311,   325,   329,   330,   331,   332,   333,   334,   338,
+     339,   343,   347,   354,   361,   365,   372,   381,   385,   389,
+     390,   397,   403,   407,   408,   409,   410,   411,   412,   416,
+     421,   425,   426,   430,   435,   439,   440,   444,   445,   446,
+     447,   448,   452,   459,   460,   464,   471
 };
 #endif
 
@@ -1590,16 +1599,16 @@ yyreduce:
   switch (yyn)
     {
   case 2: /* programa: declaracao_lista  */
-#line 172 "Parser.y"
+#line 181 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_PROGRAMA, (yyvsp[0].node), NULL, NULL); 
         ast_root = (yyval.node);
     }
-#line 1599 "Parser.tab.c"
+#line 1608 "Parser.tab.c"
     break;
 
   case 3: /* declaracao_lista: declaracao_lista declaracao  */
-#line 181 "Parser.y"
+#line 190 "Parser.y"
     {
         Node* head = (yyvsp[-1].node);
         if (head) 
@@ -1613,120 +1622,120 @@ yyreduce:
             (yyval.node) = (yyvsp[0].node);
         }
     }
-#line 1617 "Parser.tab.c"
+#line 1626 "Parser.tab.c"
     break;
 
   case 4: /* declaracao_lista: declaracao  */
-#line 194 "Parser.y"
+#line 203 "Parser.y"
                 { (yyval.node) = (yyvsp[0].node); }
-#line 1623 "Parser.tab.c"
+#line 1632 "Parser.tab.c"
     break;
 
   case 5: /* declaracao: var_declaracao  */
-#line 199 "Parser.y"
+#line 208 "Parser.y"
                    { (yyval.node) = (yyvsp[0].node); }
-#line 1629 "Parser.tab.c"
+#line 1638 "Parser.tab.c"
     break;
 
   case 6: /* declaracao: fun_declaracao  */
-#line 200 "Parser.y"
+#line 209 "Parser.y"
                     { (yyval.node) = (yyvsp[0].node); }
-#line 1635 "Parser.tab.c"
+#line 1644 "Parser.tab.c"
     break;
 
   case 7: /* var_declaracao: tipo_especificador T_ID ";"  */
-#line 209 "Parser.y"
+#line 218 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_VAR_DECL, (yyvsp[-2].node), create_leaf_id(TYPE_ID, (yyvsp[-1].id)), NULL);
     }
-#line 1643 "Parser.tab.c"
+#line 1652 "Parser.tab.c"
     break;
 
   case 8: /* var_declaracao: tipo_especificador T_ID "[" T_NUM "]" ";"  */
-#line 213 "Parser.y"
+#line 222 "Parser.y"
     {
         (yyval.node) = create_node(TYPE_VAR_DECL, (yyvsp[-5].node), create_leaf_id(TYPE_ID, (yyvsp[-4].id)), create_leaf_val(TYPE_NUM, (yyvsp[-2].ival)));
     }
-#line 1651 "Parser.tab.c"
+#line 1660 "Parser.tab.c"
     break;
 
   case 9: /* tipo_especificador: "int"  */
-#line 220 "Parser.y"
+#line 229 "Parser.y"
           { (yyval.node) = create_node(TYPE_TIPO_INT, NULL, NULL, NULL); }
-#line 1657 "Parser.tab.c"
+#line 1666 "Parser.tab.c"
     break;
 
   case 10: /* tipo_especificador: "void"  */
-#line 221 "Parser.y"
+#line 230 "Parser.y"
             { (yyval.node) = create_node(TYPE_TIPO_VOID, NULL, NULL, NULL); }
-#line 1663 "Parser.tab.c"
+#line 1672 "Parser.tab.c"
     break;
 
   case 11: /* fun_declaracao: tipo_especificador T_ID "(" params ")" composto_decl  */
-#line 229 "Parser.y"
+#line 238 "Parser.y"
     {
         Node* id_node = create_leaf_id(TYPE_ID, (yyvsp[-4].id));
         id_node->child1 = (yyvsp[-2].node);
         (yyval.node) = create_node(TYPE_FUN_DECL, (yyvsp[-5].node), id_node, (yyvsp[0].node));
     }
-#line 1673 "Parser.tab.c"
+#line 1682 "Parser.tab.c"
     break;
 
   case 12: /* params: param_lista  */
-#line 238 "Parser.y"
+#line 247 "Parser.y"
                 { (yyval.node) = (yyvsp[0].node); }
-#line 1679 "Parser.tab.c"
+#line 1688 "Parser.tab.c"
     break;
 
   case 13: /* params: "void"  */
-#line 239 "Parser.y"
+#line 248 "Parser.y"
             { (yyval.node) = create_node(TYPE_TIPO_VOID, NULL, NULL, NULL); }
-#line 1685 "Parser.tab.c"
+#line 1694 "Parser.tab.c"
     break;
 
   case 14: /* param_lista: param_lista "," param  */
-#line 250 "Parser.y"
+#line 259 "Parser.y"
     {
         Node* head = (yyvsp[-2].node);
         while (head->sibling) { head = head->sibling; }
         head->sibling = (yyvsp[0].node);
         (yyval.node) = (yyvsp[-2].node);
     }
-#line 1696 "Parser.tab.c"
+#line 1705 "Parser.tab.c"
     break;
 
   case 15: /* param_lista: param  */
-#line 256 "Parser.y"
+#line 265 "Parser.y"
            { (yyval.node) = (yyvsp[0].node); }
-#line 1702 "Parser.tab.c"
+#line 1711 "Parser.tab.c"
     break;
 
   case 16: /* param: tipo_especificador T_ID  */
-#line 265 "Parser.y"
+#line 274 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_PARAM, (yyvsp[-1].node), create_leaf_id(TYPE_ID, (yyvsp[0].id)), NULL);
     }
-#line 1710 "Parser.tab.c"
+#line 1719 "Parser.tab.c"
     break;
 
   case 17: /* param: tipo_especificador T_ID "[" "]"  */
-#line 269 "Parser.y"
+#line 278 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_PARAM_ARRAY, (yyvsp[-3].node), create_leaf_id(TYPE_ID, (yyvsp[-2].id)), NULL);
     }
-#line 1718 "Parser.tab.c"
+#line 1727 "Parser.tab.c"
     break;
 
   case 18: /* composto_decl: "{" local_declaracoes statement_lista "}"  */
-#line 277 "Parser.y"
+#line 286 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_COMPOSTO_DECL, (yyvsp[-2].node), (yyvsp[-1].node), NULL);
     }
-#line 1726 "Parser.tab.c"
+#line 1735 "Parser.tab.c"
     break;
 
   case 19: /* local_declaracoes: local_declaracoes var_declaracao  */
-#line 285 "Parser.y"
+#line 294 "Parser.y"
     {
         Node* head = (yyvsp[-1].node);
         if (head) 
@@ -1740,17 +1749,17 @@ yyreduce:
             (yyval.node) = (yyvsp[0].node);
         }
     }
-#line 1744 "Parser.tab.c"
+#line 1753 "Parser.tab.c"
     break;
 
   case 20: /* local_declaracoes: %empty  */
-#line 298 "Parser.y"
+#line 307 "Parser.y"
      { (yyval.node) = NULL; }
-#line 1750 "Parser.tab.c"
+#line 1759 "Parser.tab.c"
     break;
 
   case 21: /* statement_lista: statement_lista statement  */
-#line 303 "Parser.y"
+#line 312 "Parser.y"
     {
         Node* head = (yyvsp[-1].node);
         if (head) 
@@ -1764,316 +1773,316 @@ yyreduce:
             (yyval.node) = (yyvsp[0].node);
         }
     }
-#line 1768 "Parser.tab.c"
+#line 1777 "Parser.tab.c"
     break;
 
   case 22: /* statement_lista: %empty  */
-#line 316 "Parser.y"
+#line 325 "Parser.y"
      { (yyval.node) = NULL; }
-#line 1774 "Parser.tab.c"
+#line 1783 "Parser.tab.c"
     break;
 
   case 23: /* statement: expressao_decl  */
-#line 320 "Parser.y"
+#line 329 "Parser.y"
                    { (yyval.node) = (yyvsp[0].node); }
-#line 1780 "Parser.tab.c"
+#line 1789 "Parser.tab.c"
     break;
 
   case 24: /* statement: composto_decl  */
-#line 321 "Parser.y"
+#line 330 "Parser.y"
                    { (yyval.node) = (yyvsp[0].node); }
-#line 1786 "Parser.tab.c"
+#line 1795 "Parser.tab.c"
     break;
 
   case 25: /* statement: selecao_decl  */
-#line 322 "Parser.y"
+#line 331 "Parser.y"
                    { (yyval.node) = (yyvsp[0].node); }
-#line 1792 "Parser.tab.c"
+#line 1801 "Parser.tab.c"
     break;
 
   case 26: /* statement: iteracao_decl  */
-#line 323 "Parser.y"
+#line 332 "Parser.y"
                    { (yyval.node) = (yyvsp[0].node); }
-#line 1798 "Parser.tab.c"
+#line 1807 "Parser.tab.c"
     break;
 
   case 27: /* statement: retorno_decl  */
-#line 324 "Parser.y"
+#line 333 "Parser.y"
                    { (yyval.node) = (yyvsp[0].node); }
-#line 1804 "Parser.tab.c"
+#line 1813 "Parser.tab.c"
     break;
 
   case 28: /* statement: out_decl  */
-#line 325 "Parser.y"
+#line 334 "Parser.y"
                    { (yyval.node) = (yyvsp[0].node); }
-#line 1810 "Parser.tab.c"
+#line 1819 "Parser.tab.c"
     break;
 
   case 29: /* expressao_decl: expressao ";"  */
-#line 329 "Parser.y"
+#line 338 "Parser.y"
                          { (yyval.node) = (yyvsp[-1].node); }
-#line 1816 "Parser.tab.c"
+#line 1825 "Parser.tab.c"
     break;
 
   case 30: /* expressao_decl: ";"  */
-#line 330 "Parser.y"
+#line 339 "Parser.y"
                 { (yyval.node) = NULL; }
-#line 1822 "Parser.tab.c"
+#line 1831 "Parser.tab.c"
     break;
 
   case 31: /* selecao_decl: "if" "(" expressao ")" statement  */
-#line 335 "Parser.y"
+#line 344 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_SELECAO_DECL, (yyvsp[-2].node), (yyvsp[0].node), NULL);
     }
-#line 1830 "Parser.tab.c"
+#line 1839 "Parser.tab.c"
     break;
 
   case 32: /* selecao_decl: "if" "(" expressao ")" statement "else" statement  */
-#line 339 "Parser.y"
+#line 348 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_SELECAO_DECL, (yyvsp[-4].node), (yyvsp[-2].node), (yyvsp[0].node));
     }
-#line 1838 "Parser.tab.c"
+#line 1847 "Parser.tab.c"
     break;
 
   case 33: /* iteracao_decl: "while" "(" expressao ")" statement  */
-#line 346 "Parser.y"
+#line 355 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_ITERACAO_DECL, (yyvsp[-2].node), (yyvsp[0].node), NULL);
     }
-#line 1846 "Parser.tab.c"
+#line 1855 "Parser.tab.c"
     break;
 
   case 34: /* retorno_decl: "return" ";"  */
-#line 353 "Parser.y"
+#line 362 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_RETORNO_DECL, NULL, NULL, NULL);
     }
-#line 1854 "Parser.tab.c"
+#line 1863 "Parser.tab.c"
     break;
 
   case 35: /* retorno_decl: "return" expressao ";"  */
-#line 357 "Parser.y"
+#line 366 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_RETORNO_DECL, (yyvsp[-1].node), NULL, NULL);
     }
-#line 1862 "Parser.tab.c"
+#line 1871 "Parser.tab.c"
     break;
 
   case 36: /* out_decl: "out" "(" expressao ")" ";"  */
-#line 364 "Parser.y"
+#line 373 "Parser.y"
     {
         /* Cria um nó específico indicando que é a função de saída.
            O filho 1 (child1) guarda a expressão matemática/variável que será impressa. */
         (yyval.node) = create_node(TYPE_BUILTIN_OUT, (yyvsp[-2].node), NULL, NULL);
     }
-#line 1872 "Parser.tab.c"
+#line 1881 "Parser.tab.c"
     break;
 
   case 37: /* expressao: var "=" expressao  */
-#line 373 "Parser.y"
+#line 382 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_EXPRESSAO_ATRIB, (yyvsp[-2].node), (yyvsp[0].node), NULL);
     }
-#line 1880 "Parser.tab.c"
+#line 1889 "Parser.tab.c"
     break;
 
   case 38: /* expressao: simples_expressao  */
-#line 376 "Parser.y"
+#line 385 "Parser.y"
                        { (yyval.node) = (yyvsp[0].node); }
-#line 1886 "Parser.tab.c"
+#line 1895 "Parser.tab.c"
     break;
 
   case 39: /* var: T_ID  */
-#line 380 "Parser.y"
+#line 389 "Parser.y"
          { (yyval.node) = create_leaf_id(TYPE_ID, (yyvsp[0].id)); }
-#line 1892 "Parser.tab.c"
+#line 1901 "Parser.tab.c"
     break;
 
   case 40: /* var: T_ID "[" expressao "]"  */
-#line 382 "Parser.y"
+#line 391 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_VAR_ARRAY, create_leaf_id(TYPE_ID, (yyvsp[-3].id)), (yyvsp[-1].node), NULL);
     }
-#line 1900 "Parser.tab.c"
+#line 1909 "Parser.tab.c"
     break;
 
   case 41: /* simples_expressao: soma_expressao relacional soma_expressao  */
-#line 389 "Parser.y"
+#line 398 "Parser.y"
     { 
         (yyvsp[-1].node)->child1 = (yyvsp[-2].node);
         (yyvsp[-1].node)->child2 = (yyvsp[0].node);
         (yyval.node) = (yyvsp[-1].node); 
     }
-#line 1910 "Parser.tab.c"
+#line 1919 "Parser.tab.c"
     break;
 
   case 42: /* simples_expressao: soma_expressao  */
-#line 394 "Parser.y"
+#line 403 "Parser.y"
                     { (yyval.node) = (yyvsp[0].node); }
-#line 1916 "Parser.tab.c"
+#line 1925 "Parser.tab.c"
     break;
 
   case 43: /* relacional: "<"  */
-#line 398 "Parser.y"
+#line 407 "Parser.y"
               { (yyval.node) = create_leaf_op(TYPE_RELACIONAL, "<"); }
-#line 1922 "Parser.tab.c"
+#line 1931 "Parser.tab.c"
     break;
 
   case 44: /* relacional: ">"  */
-#line 399 "Parser.y"
+#line 408 "Parser.y"
               { (yyval.node) = create_leaf_op(TYPE_RELACIONAL, ">"); }
-#line 1928 "Parser.tab.c"
+#line 1937 "Parser.tab.c"
     break;
 
   case 45: /* relacional: "<="  */
-#line 400 "Parser.y"
+#line 409 "Parser.y"
               { (yyval.node) = create_leaf_op(TYPE_RELACIONAL, "<="); }
-#line 1934 "Parser.tab.c"
+#line 1943 "Parser.tab.c"
     break;
 
   case 46: /* relacional: ">="  */
-#line 401 "Parser.y"
+#line 410 "Parser.y"
               { (yyval.node) = create_leaf_op(TYPE_RELACIONAL, ">="); }
-#line 1940 "Parser.tab.c"
+#line 1949 "Parser.tab.c"
     break;
 
   case 47: /* relacional: "=="  */
-#line 402 "Parser.y"
+#line 411 "Parser.y"
               { (yyval.node) = create_leaf_op(TYPE_RELACIONAL, "=="); }
-#line 1946 "Parser.tab.c"
+#line 1955 "Parser.tab.c"
     break;
 
   case 48: /* relacional: "!="  */
-#line 403 "Parser.y"
+#line 412 "Parser.y"
               { (yyval.node) = create_leaf_op(TYPE_RELACIONAL, "!="); }
-#line 1952 "Parser.tab.c"
+#line 1961 "Parser.tab.c"
     break;
 
   case 49: /* soma_expressao: soma_expressao soma termo  */
-#line 408 "Parser.y"
+#line 417 "Parser.y"
     { 
         (yyval.node) = create_node((yyvsp[-1].node)->type, (yyvsp[-2].node), (yyvsp[0].node), NULL);
         free((yyvsp[-1].node)); 
     }
-#line 1961 "Parser.tab.c"
+#line 1970 "Parser.tab.c"
     break;
 
   case 50: /* soma_expressao: termo  */
-#line 412 "Parser.y"
+#line 421 "Parser.y"
            { (yyval.node) = (yyvsp[0].node); }
-#line 1967 "Parser.tab.c"
+#line 1976 "Parser.tab.c"
     break;
 
   case 51: /* soma: "+"  */
-#line 416 "Parser.y"
+#line 425 "Parser.y"
              { (yyval.node) = create_node(TYPE_SOMA, NULL, NULL, NULL); }
-#line 1973 "Parser.tab.c"
+#line 1982 "Parser.tab.c"
     break;
 
   case 52: /* soma: "-"  */
-#line 417 "Parser.y"
+#line 426 "Parser.y"
              { (yyval.node) = create_node(TYPE_SUB, NULL, NULL, NULL); }
-#line 1979 "Parser.tab.c"
+#line 1988 "Parser.tab.c"
     break;
 
   case 53: /* termo: termo mult fator  */
-#line 422 "Parser.y"
+#line 431 "Parser.y"
     { 
         (yyval.node) = create_node((yyvsp[-1].node)->type, (yyvsp[-2].node), (yyvsp[0].node), NULL);
         free((yyvsp[-1].node));
     }
-#line 1988 "Parser.tab.c"
+#line 1997 "Parser.tab.c"
     break;
 
   case 54: /* termo: fator  */
-#line 426 "Parser.y"
+#line 435 "Parser.y"
            { (yyval.node) = (yyvsp[0].node); }
-#line 1994 "Parser.tab.c"
+#line 2003 "Parser.tab.c"
     break;
 
   case 55: /* mult: "*"  */
-#line 430 "Parser.y"
+#line 439 "Parser.y"
            { (yyval.node) = create_node(TYPE_MULT, NULL, NULL, NULL); }
-#line 2000 "Parser.tab.c"
+#line 2009 "Parser.tab.c"
     break;
 
   case 56: /* mult: "/"  */
-#line 431 "Parser.y"
+#line 440 "Parser.y"
            { (yyval.node) = create_node(TYPE_DIV, NULL, NULL, NULL); }
-#line 2006 "Parser.tab.c"
+#line 2015 "Parser.tab.c"
     break;
 
   case 57: /* fator: "(" expressao ")"  */
-#line 435 "Parser.y"
+#line 444 "Parser.y"
                             { (yyval.node) = (yyvsp[-1].node); }
-#line 2012 "Parser.tab.c"
+#line 2021 "Parser.tab.c"
     break;
 
   case 58: /* fator: var  */
-#line 436 "Parser.y"
+#line 445 "Parser.y"
          { (yyval.node) = (yyvsp[0].node); }
-#line 2018 "Parser.tab.c"
+#line 2027 "Parser.tab.c"
     break;
 
   case 59: /* fator: ativacao  */
-#line 437 "Parser.y"
+#line 446 "Parser.y"
               { (yyval.node) = (yyvsp[0].node); }
-#line 2024 "Parser.tab.c"
+#line 2033 "Parser.tab.c"
     break;
 
   case 60: /* fator: T_NUM  */
-#line 438 "Parser.y"
+#line 447 "Parser.y"
            { (yyval.node) = create_leaf_val(TYPE_NUM, (yyvsp[0].ival)); }
-#line 2030 "Parser.tab.c"
+#line 2039 "Parser.tab.c"
     break;
 
   case 61: /* fator: "input" "(" ")"  */
-#line 439 "Parser.y"
+#line 448 "Parser.y"
                         { (yyval.node) = create_node(TYPE_BUILTIN_IN, NULL, NULL, NULL); }
-#line 2036 "Parser.tab.c"
+#line 2045 "Parser.tab.c"
     break;
 
   case 62: /* ativacao: T_ID "(" args ")"  */
-#line 444 "Parser.y"
+#line 453 "Parser.y"
     { 
         (yyval.node) = create_node(TYPE_ATIVACAO, create_leaf_id(TYPE_ID, (yyvsp[-3].id)), (yyvsp[-1].node), NULL);
     }
-#line 2044 "Parser.tab.c"
+#line 2053 "Parser.tab.c"
     break;
 
   case 63: /* args: arg_lista  */
-#line 450 "Parser.y"
+#line 459 "Parser.y"
               { (yyval.node) = (yyvsp[0].node); }
-#line 2050 "Parser.tab.c"
+#line 2059 "Parser.tab.c"
     break;
 
   case 64: /* args: %empty  */
-#line 451 "Parser.y"
+#line 460 "Parser.y"
      { (yyval.node) = NULL; }
-#line 2056 "Parser.tab.c"
+#line 2065 "Parser.tab.c"
     break;
 
   case 65: /* arg_lista: arg_lista "," expressao  */
-#line 456 "Parser.y"
+#line 465 "Parser.y"
     {
         Node* head = (yyvsp[-2].node);
         while (head->sibling) { head = head->sibling; }
         head->sibling = (yyvsp[0].node);
         (yyval.node) = (yyvsp[-2].node);
     }
-#line 2067 "Parser.tab.c"
+#line 2076 "Parser.tab.c"
     break;
 
   case 66: /* arg_lista: expressao  */
-#line 462 "Parser.y"
+#line 471 "Parser.y"
                { (yyval.node) = (yyvsp[0].node); }
-#line 2073 "Parser.tab.c"
+#line 2082 "Parser.tab.c"
     break;
 
 
-#line 2077 "Parser.tab.c"
+#line 2086 "Parser.tab.c"
 
       default: break;
     }
@@ -2297,7 +2306,7 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 465 "Parser.y"
+#line 474 "Parser.y"
 
 /* =========================================================================
                                 FIM DA GRAMÁTICA
@@ -3124,16 +3133,61 @@ void analyze_node(Node* node, SymTable* current_scope)
     analyze_node(node->sibling, current_scope);
 }
 
+/* Helper para registrar funções built-in com assinatura completa */
+void register_builtin(char* name, char* ret_type, int n_params, char** param_types)
+{
+    scope_insert(global_scope, name, ret_type, "fun", 0);
+    Symbol* fn = lookup_function(name);
+    if (!fn) return;
+
+    Symbol* last = NULL;
+    for (int i = 0; i < n_params; i++)
+    {
+        char pname[16];
+        sprintf(pname, "arg%d", i);
+        Symbol* p = create_symbol(pname, param_types[i], "param", 0);
+        if (!fn->params) fn->params = p;
+        else             last->next_param = p;
+        last = p;
+    }
+}
+
 /* --- Ponto de entrada da análise semântica --- */
 void semantic_analysis(Node* root) 
 {
     /* Criar escopo global */
     global_scope = create_scope("global", NULL);
     
-    /* Inserir funções built-in */
+    /* Inserir funções built-in de E/S */
     scope_insert(global_scope, "input", "int", "fun", 0);
     scope_insert(global_scope, "output", "void", "fun", 0);
-    
+
+    char* t_int1[] = {"int"};
+    char* t_int2[] = {"int", "int"};
+    char* t_int3[] = {"int", "int", "int"};
+
+    /* Controle de modo e boot */
+    register_builtin("trap",         "void", 0, NULL);
+    register_builtin("uprom",        "void", 0, NULL);
+
+    /* Acesso generico a registradores (indice constante) */
+    register_builtin("get_reg",      "int",  1, t_int1); /* get_reg(num_const) */
+    register_builtin("set_reg",      "void", 2, t_int2); /* set_reg(num_const, val) */
+
+    /* Troca de contexto em bloco ($1..$41 via $48) */
+    register_builtin("save_context", "void", 1, t_int1); /* save_context(addr_pcb) */
+    register_builtin("load_context", "void", 1, t_int1); /* load_context(addr_pcb) */
+
+    /* Subsistema de Disco Rigido (HD) */
+    register_builtin("hd_to_inst",   "void", 3, t_int3); /* hd_to_inst(trilha, setor, rom_addr) */
+    register_builtin("hd_to_reg",    "int",  2, t_int2); /* hd_to_reg(trilha, setor) */
+    register_builtin("reg_to_hd",    "void", 3, t_int3); /* reg_to_hd(trilha, setor, dado) */
+
+    /* Subsistema de Display LCD */
+    register_builtin("lcd_write",    "void", 2, t_int2); /* lcd_write(pos, char) */
+    register_builtin("lcd_clear",    "void", 0, NULL);
+    register_builtin("lcd_screen",   "void", 1, t_int1); /* lcd_screen(id_tela) */
+
     Symbol* out = lookup_function("output");
     if (out) 
     {
@@ -3967,6 +4021,140 @@ char* gen_code(Node* node)
         // Ativação de função (chamada)
         case TYPE_ATIVACAO:
         {
+            char* fname = node->child1->sval;
+
+            /* 1. Controle direto de hardware */
+            if (strcmp(fname, "trap") == 0) {
+                emit("TRAP", "-", "-", "-");
+                gen_code(node->sibling);
+                return NULL;
+            }
+            if (strcmp(fname, "uprom") == 0) {
+                emit("UPROM", "-", "-", "-");
+                gen_code(node->sibling);
+                return NULL;
+            }
+
+            /* 2. Leitura/escrita direta de registrador (indice constante) */
+            if (strcmp(fname, "get_reg") == 0 && node->child2) {
+                if (node->child2->type != TYPE_NUM) {
+                    printf("[ERRO] get_reg exige numero de registrador constante!\n");
+                    exit(1);
+                }
+                char reg_str[8];
+                sprintf(reg_str, "$%d", node->child2->ival);
+                char* r = new_temp();
+                emit("ADDI", reg_str, r, "0");
+                gen_code(node->sibling);
+                return r;
+            }
+            if (strcmp(fname, "set_reg") == 0 && node->child2 && node->child2->sibling) {
+                if (node->child2->type != TYPE_NUM) {
+                    printf("[ERRO] set_reg exige numero de registrador constante!\n");
+                    exit(1);
+                }
+                char reg_str[8];
+                sprintf(reg_str, "$%d", node->child2->ival);
+                if (node->child2->sibling->type == TYPE_NUM) {
+                    char val_str[20];
+                    sprintf(val_str, "%d", node->child2->sibling->ival);
+                    emit("ADDI", "$zero", reg_str, val_str);
+                } else {
+                    char* val = gen_code(node->child2->sibling);
+                    emit("ADDI", val, reg_str, "0");
+                }
+                gen_code(node->sibling);
+                return NULL;
+            }
+
+            /* 3. Troca de contexto em bloco ($1..$41 usando $48 como base) */
+            if (strcmp(fname, "save_context") == 0 && node->child2) {
+                if (node->child2->type == TYPE_NUM) {
+                    /* Endereco literal: carrega direto em $48 sem tocar em $1..$41 */
+                    char base_str[16];
+                    sprintf(base_str, "%d", node->child2->ival);
+                    emit("ADDI", "$zero", "$48", base_str);
+                } else {
+                    char* base = gen_code(node->child2);
+                    emit("ADDI", base, "$48", "0");
+                }
+                for (int r = 1; r <= 41; r++) {
+                    char reg_str[8], off_str[8];
+                    sprintf(reg_str, "$%d", r);
+                    sprintf(off_str, "%d", r);
+                    emit("SW", "$48", reg_str, off_str);
+                }
+                gen_code(node->sibling);
+                return NULL;
+            }
+            if (strcmp(fname, "load_context") == 0 && node->child2) {
+                if (node->child2->type == TYPE_NUM) {
+                    char base_str[16];
+                    sprintf(base_str, "%d", node->child2->ival);
+                    emit("ADDI", "$zero", "$48", base_str);
+                } else {
+                    char* base = gen_code(node->child2);
+                    emit("ADDI", base, "$48", "0");
+                }
+                for (int r = 1; r <= 41; r++) {
+                    char reg_str[8], off_str[8];
+                    sprintf(reg_str, "$%d", r);
+                    sprintf(off_str, "%d", r);
+                    emit("LW", "$48", reg_str, off_str);
+                }
+                gen_code(node->sibling);
+                return NULL;
+            }
+
+            /* 4. Instrucoes de HD */
+            if (strcmp(fname, "hd_to_inst") == 0 && node->child2 &&
+                node->child2->sibling && node->child2->sibling->sibling) {
+                char* r_trilha = gen_code(node->child2);
+                char* r_setor  = gen_code(node->child2->sibling);
+                char* r_rom    = gen_code(node->child2->sibling->sibling);
+                emit("HDTOINST", r_trilha, r_setor, r_rom);
+                gen_code(node->sibling);
+                return NULL;
+            }
+            if (strcmp(fname, "hd_to_reg") == 0 && node->child2 && node->child2->sibling) {
+                char* r_trilha = gen_code(node->child2);
+                char* r_setor  = gen_code(node->child2->sibling);
+                char* dest     = new_temp();
+                emit("HDTOREG", r_trilha, r_setor, dest);
+                gen_code(node->sibling);
+                return dest;
+            }
+            if (strcmp(fname, "reg_to_hd") == 0 && node->child2 &&
+                node->child2->sibling && node->child2->sibling->sibling) {
+                char* r_trilha = gen_code(node->child2);
+                char* r_setor  = gen_code(node->child2->sibling);
+                char* r_dado   = gen_code(node->child2->sibling->sibling);
+                emit("REGTOHD", r_trilha, r_setor, r_dado);
+                gen_code(node->sibling);
+                return NULL;
+            }
+
+            /* 5. Instrucoes de LCD (LCDOP: 1=write, 2=clear, 3=screen) */
+            if (strcmp(fname, "lcd_write") == 0 && node->child2 && node->child2->sibling) {
+                char* r_pos  = gen_code(node->child2);
+                char* r_char = gen_code(node->child2->sibling);
+                emit("LCDOP", r_pos, r_char, "1");
+                gen_code(node->sibling);
+                return NULL;
+            }
+            if (strcmp(fname, "lcd_clear") == 0) {
+                emit("LCDOP", "$zero", "$zero", "2");
+                gen_code(node->sibling);
+                return NULL;
+            }
+            if (strcmp(fname, "lcd_screen") == 0 && node->child2) {
+                char* r_id = gen_code(node->child2);
+                emit("LCDOP", "$zero", r_id, "3");
+                gen_code(node->sibling);
+                return NULL;
+            }
+
+            /* --- Fluxo normal de chamadas de funcao C-  --- */
             Node* arg_nodes[32];
             int   arg_count = 0;
 
@@ -4132,9 +4320,15 @@ char* gen_code(Node* node)
             // 1. Gera o código da expressão e coloca o resultado num registrador (ex: $t0)
             char* val_reg = gen_code(node->child1);
             
-            // 2. Emite a instrução direta pro hardware!
-            emit("OUT", val_reg, "-", "-"); 
-            
+            if (kernel_mode) {
+                // Modo Kernel: acesso direto ao hardware (display de 7 segmentos)
+                emit("OUT", val_reg, "-", "-");
+            } else {
+                // Modo Usuário: syscall SYS_OUTPUT ($50 = 2, $51 = valor)
+                emit("ADDI", val_reg, "$51", "0");   // $51 = val_reg + 0 (argumento)
+                emit("ADDI", "$zero", "$50", "2");   // $50 = 2 (SYS_OUTPUT)
+                emit("TRAP", "-", "-", "-");         // Entrega controle ao SO
+            }
             break;
         }
 
@@ -4143,10 +4337,17 @@ char* gen_code(Node* node)
             // 1. Cria um registrador temporário novinho para receber a digitação
             char* res_reg = new_temp(); 
             
-            // 2. Emite a instrução de hardware que paralisa a CPU e lê da porta
-            emit("IN", "-", res_reg, "-"); 
+            if (kernel_mode) {
+                // Modo Kernel: acesso direto ao hardware (switches + Enter)
+                emit("IN", "-", res_reg, "-");
+            } else {
+                // Modo Usuário: syscall SYS_INPUT ($50 = 1, retorno entregue pelo SO em $21)
+                emit("ADDI", "$zero", "$50", "1");   // $50 = 1 (SYS_INPUT)
+                emit("TRAP", "-", "-", "-");         // SO lê e grava na BCP em $21
+                emit("ADDI", "$21", res_reg, "0");   // Copia $21 para o temporário seguro
+            }
             
-            // 3. Retorna o registrador (ex: $t4). 
+            // Retorna o registrador (ex: $t4). 
             // Assim, se for "x = input()", o TYPE_EXPRESSAO_ATRIB pega esse $t4 e dá o SW na memória!
             return res_reg; 
         }
@@ -4226,16 +4427,37 @@ void generate_code_launcher(Node* root)
     FILE *f = fopen("resultsConversor/CodigoIntermediario.txt", "w");
     if (f == NULL) { printf("Erro ao criar o arquivo CodigoIntermediario.txt\n"); return; }
     
-    emit("NOP", "-", "-", "-"); /* Instrução NOP padrão para garantir que 1º instrução seja executada */
+    emit("NOP", "-", "-", "-"); /* Endereco 0: ponto de entrada */
 
-    emit("ADDI", "$zero", "$sp", RAM_LENGHT);   /* Pilha no topo da memória */
-    emit("ADDI", "$zero", "$fp", RAM_LENGHT);   /* FP = SP inicialmente */
-    emit("JAL", "main", "-", "-");              /* Chama main */
+    if (kernel_mode) {
+        char base_str[16];
+        sprintf(base_str, "%d", CTX_TEMP_BASE);
+        emit("ADDI", "$zero", "$48", base_str);
+        for (int r = 1; r <= 41; r++) {
+            char reg_str[8], off_str[8];
+            sprintf(reg_str, "$%d", r);
+            sprintf(off_str, "%d", r);
+            emit("SW", "$48", reg_str, off_str);
+        }
+        /* Inicializa pilha do Kernel no topo da area reservada (511) */
+        emit("ADDI", "$zero", "$sp", KERNEL_SP_INIT);
+        emit("ADDI", "$zero", "$fp", KERNEL_SP_INIT);
+    } else {
+        /* Programa de usuario comum: pilha no topo da particao (256) */
+        emit("ADDI", "$zero", "$sp", RAM_LENGHT);
+        emit("ADDI", "$zero", "$fp", RAM_LENGHT);
+    }
 
-    emit("HLT", "-", "-", "-");                 /* Finaliza o programa */
+    emit("JAL", "main", "-", "-");
+    if (kernel_mode) {
+        emit("HLT", "-", "-", "-");
+    } else {
+        /* Ao terminar o main(), o programa de usuario devolve o controle ao SO */
+        emit("ADDI", "$zero", "$50", "0"); // $50 = 0 (SYS_EXIT)
+        emit("TRAP", "-", "-", "-");
+    }
 
     gen_code(root);
-
     peephole_optimization();
     
     for(int i=0; i<quad_count; i++) 
@@ -4291,6 +4513,8 @@ int main(int argc, char *argv[])
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--debug") == 0) {
             debug_mode = 1;
+        } else if (strcmp(argv[i], "--kernel") == 0) {
+            kernel_mode = 1;
         } else {
             // assume que é o arquivo fonte
             yyin = fopen(argv[i], "r");
@@ -4298,12 +4522,6 @@ int main(int argc, char *argv[])
         }
     }
     
-    if (argc > 1) 
-    {
-        yyin = fopen(argv[1], "r");
-        if (!yyin) { perror("Erro"); return 1; }
-    }
-
     int parse_result = yyparse();
 
     if (parse_result == 0) 

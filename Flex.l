@@ -49,7 +49,7 @@
 [0-9]+           { yylval.ival = atoi(yytext); return T_NUM; }
 
     /*Variaveis em c- (Nesta linguagem as variaveis são formadas apenas por letras, com diferença entre maiusculas e minusculas)*/
-[a-zA-Z]+        { yylval.id = strdup(yytext); return T_ID; }
+[a-zA-Z_][a-zA-Z0-9_]*   { yylval.id = strdup(yytext); return T_ID; }
 
     /*Ignora qualquer caractere de espaço em branco*/
 [ \t\r\n]+       {}
